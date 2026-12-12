@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="Battle Arena/Battle Arena.vcxproj" Id="a27b6d62-a718-49ca-bf73-802787da58ed" />
+</Solution>
