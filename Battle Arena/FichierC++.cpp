@@ -1,1472 +1,844 @@
-
 #include <SFML/Graphics.hpp>
 #include <iostream>
 #include <string>
-#include <algorithm>
+#include <vector>
 #include <cmath>
-#include <cstdint>
-#include <initializer_list>
+#include <algorithm>
+#include <ctime>
 
 using namespace std;
 
-// =====================================================
-// COLORS
-// =====================================================
-
-const sf::Color BG(10, 13, 32);
+const sf::Color BG(18, 12, 28);
 const sf::Color GOLD(255, 195, 65);
 const sf::Color WHITE(245, 245, 255);
-const sf::Color BLUE(55, 125, 230);
-const sf::Color PURPLE(145, 80, 220);
-const sf::Color GREEN(70, 180, 105);
 const sf::Color RED(210, 60, 70);
-const sf::Color DARK(30, 35, 60);
-
-// =====================================================
-// GAME DATA
-// =====================================================
+const sf::Color GREEN(70, 180, 105);
+const sf::Color PURPLE(155, 90, 230);
+const sf::Color FIRE(255, 120, 30);
+const sf::Color BLUE(55, 125, 230);
 
 int screen = 0;
-int hero = 0;
-int enemy = 0;
+int heroType = 0, enemyType = 0;
+int currentLevel = 1;
+int heroPV = 110, heroMaxPV = 110, heroATK = 30, heroDEF = 10;
+int heroMana = 60, heroMaxMana = 60;
+int enemyPV = 100, enemyMaxPV = 100, enemyATK = 15, enemyDEF = 5;
+int potions = 2, armes = 1;
+string message = "A toi de jouer !";
+bool playerTurn = true, gameOver = false;
+float shake = 0.f, enemyFlash = 0.f, heroFlash = 0.f;
+bool heroAttacking = false, enemyAttacking = false;
+float heroAttackTimer = 0.f, enemyAttackTimer = 0.f;
+int turnCount = 1;
+int totalDamage = 0, hitsLanded = 0;
+bool showSlash = false;
+float slashTimer = 0.f;
+bool showMagicRune = false;
+float runeTimer = 0.f;
+float heroDisplayPV = 110;
+float enemyDisplayPV = 100;
 
-int heroPV = 120;
-int heroMaxPV = 120;
-int heroAttack = 30;
-int heroDefense = 15;
+// --- Mouvement simple en X + Lunge ---
+float heroPosX = 120.f, heroPosY = 230.f;
+float enemyPosX = 760.f, enemyPosY = 210.f;
+float heroSpeed = 220.f;
+float enemySpeed = 95.f;
 
-int enemyPV = 100;
-int enemyMaxPV = 100;
-int enemyAttack = 15;
+float heroLungeX = 0.f, enemyLungeX = 0.f;
+float heroLungeTimer = 0.f, heroLungeMax = 0.3f;
+float enemyLungeTimer = 0.f, enemyLungeMax = 0.3f;
+bool dragonEnraged = false;
 
-int potions = 3;
+sf::Clock globalClock;
+sf::Clock animClock;
+sf::Clock turnClock;
 
-string message = "Choose your hero!";
+struct Projectile {
+    float x = 0, y = 0, vx = 0, vy = 0, radius = 0;
+    float angleDeg = 0.f;
+    sf::Color color = sf::Color::White;
+    int damage = 0;
+    bool fromHero = false, alive = false, special = false, crit = false;
+    int shapeType = 0;
+};
+vector<Projectile> projectiles;
 
-sf::Clock animationClock;
+struct Particle {
+    float x = 0, y = 0, vx = 0, vy = 0, life = 0, maxLife = 0, size = 0;
+    sf::Color color = sf::Color::White;
+};
+vector<Particle> particles;
 
-bool attacking = false;
-bool enemyHit = false;
+struct DamageNumber {
+    float x = 0, y = 0, vy = 0, life = 0, maxLife = 0;
+    string text;
+    sf::Color color = sf::Color::White;
+};
+vector<DamageNumber> damageNumbers;
 
-float animationTime = 0.f;
+float getHeroCenterX() { return heroPosX + heroLungeX + 110.f; }
+float getEnemyCenterX() { return enemyPosX + enemyLungeX + 120.f; }
+float getDistanceX() { return abs(getEnemyCenterX() - getHeroCenterX()); }
 
-// =====================================================
-// TEXT
-// =====================================================
+void setupLevel(int lvl) {
+    currentLevel = clamp(lvl, 1, 3);
+    dragonEnraged = false;
+    potions = 2;
+    armes = 1;
+    turnCount = 1;
+    playerTurn = true;
+    gameOver = false;
+    heroPosX = 120.f;
+    heroPosY = 230.f;
+    heroLungeX = 0.f;
+    enemyLungeX = 0.f;
+    projectiles.clear();
+    particles.clear();
+    damageNumbers.clear();
 
-void text(sf::RenderWindow& w, sf::Font& font,
-    string value, unsigned int size,
-    float x, float y, sf::Color color = WHITE) {
-
-    sf::Text t(font, value, size);
-    t.setFillColor(color);
-    t.setPosition({ x, y });
-    w.draw(t);
+    if (currentLevel == 1) {
+        enemyType = 0;
+        enemyPV = enemyMaxPV = 100;
+        enemyATK = 15;
+        enemyDEF = 5;
+        enemySpeed = 85.f;
+        enemyPosX = 760.f;
+        enemyPosY = 210.f;
+        message = "Niveau 1 : Gobelin des Ruines !";
+    }
+    else if (currentLevel == 2) {
+        enemyType = 0;
+        enemyPV = enemyMaxPV = 145;
+        enemyATK = 22;
+        enemyDEF = 8;
+        enemySpeed = 120.f;
+        enemyPosX = 760.f;
+        enemyPosY = 210.f;
+        message = "Niveau 2 : Gobelin Rapide !";
+    }
+    else {
+        enemyType = 1;
+        enemyPV = enemyMaxPV = 190;
+        enemyATK = 32;
+        enemyDEF = 14;
+        enemySpeed = 95.f;
+        enemyPosX = 740.f;
+        enemyPosY = 190.f;
+        message = "Niveau 3 : Boss Dragon !";
+    }
+    enemyDisplayPV = (float)enemyPV;
 }
 
-// =====================================================
-// BUTTONS
-// =====================================================
-
-bool inside(sf::Vector2f p, float x, float y,
-    float width, float height) {
-
-    return p.x >= x && p.x <= x + width &&
-        p.y >= y && p.y <= y + height;
+void endPlayerTurn() {
+    playerTurn = false;
+    if (heroType == 1) {
+        heroMana = min(heroMaxMana, heroMana + 15);
+    }
 }
 
-void drawButton(sf::RenderWindow& w, sf::Font& font,
-    string label, float x, float y,
-    float width, sf::Color color) {
+void spawnParticles(float x, float y, sf::Color c, int count, float speed) {
+    for (int i = 0; i < count; i++) {
+        Particle p;
+        float angle = (rand() % 360) * 3.14159f / 180.f;
+        float sp = (rand() % 100) / 100.f * speed + speed * 0.3f;
+        p.x = x; p.y = y;
+        p.vx = cos(angle) * sp; p.vy = sin(angle) * sp;
+        p.life = 0.5f + (rand() % 40) / 100.f;
+        p.maxLife = p.life;
+        p.size = 3.f + rand() % 5;
+        p.color = c;
+        particles.push_back(p);
+    }
+}
 
-    sf::RectangleShape shadow({ width, 55 });
-    shadow.setPosition({ x + 4, y + 5 });
-    shadow.setFillColor(sf::Color(5, 8, 20));
+void spawnDamageNumber(float x, float y, int amount, sf::Color c, bool isCrit = false) {
+    DamageNumber d;
+    d.x = x; d.y = y; d.vy = -65.f;
+    d.life = 0.95f; d.maxLife = 0.95f;
+    d.text = (amount > 0 ? "-" : "+") + to_string(abs(amount)) + (isCrit ? " CRIT!" : "");
+    d.color = c;
+    damageNumbers.push_back(d);
+}
+
+void circle(sf::RenderWindow& w, float x, float y, float r, sf::Color c) {
+    sf::CircleShape s(r); s.setPosition({ x,y }); s.setFillColor(c); w.draw(s);
+}
+void rect(sf::RenderWindow& w, float x, float y, float ww, float hh, sf::Color c) {
+    sf::RectangleShape r({ ww,hh }); r.setPosition({ x,y }); r.setFillColor(c); w.draw(r);
+}
+void text(sf::RenderWindow& w, sf::Font& f, string s, unsigned int sz, float x, float y, sf::Color c = WHITE) {
+    sf::Text t(f, s, sz); t.setFillColor(c); t.setPosition({ x,y }); w.draw(t);
+}
+bool inside(sf::Vector2f p, float x, float y, float ww, float hh) {
+    return p.x >= x && p.x <= x + ww && p.y >= y && p.y <= y + hh;
+}
+sf::Texture loadTex(string name) {
+    sf::Texture t;
+    string dirs[] = {
+        "C:/Users/dell/Desktop/Game Project/Battle Arena/Battle Arena/image/",
+        "C:/Users/dell/Desktop/Game Project/Battle Arena/image/",
+        "image/",
+        "./"
+    };
+    string exts[] = { ".jpg", ".png", ".jpeg", ".bmp" };
+
+    for (string& d : dirs) {
+        for (string& e : exts) {
+            string p = d + name + e;
+            if (t.loadFromFile(p)) {
+                cout << "[OK] " << name << " -> " << p << endl;
+                return t;
+            }
+        }
+    }
+    cout << "[INFO] Pas trouve : " << name << endl;
+    return t;
+}
+
+float getBob(float phase = 0) {
+    float t = animClock.getElapsedTime().asSeconds();
+    return sin(t * 3.f + phase) * 5.f + sin(t * 7.f + phase) * 1.5f;
+}
+
+void drawSprite(sf::RenderWindow& w, sf::Texture& tex,
+    float x, float y, float scale, float bob, float flash, bool flip = false, bool enraged = false) {
+    if (tex.getSize().x == 0) return;
+    sf::CircleShape shadow(40 * scale);
+    shadow.setScale({ 1.3f, 0.22f });
+    shadow.setPosition({ x + tex.getSize().x * scale * 0.5f - 40 * scale,
+                        y + tex.getSize().y * scale - 5 });
+    shadow.setFillColor(sf::Color(0, 0, 0, 120));
     w.draw(shadow);
+    sf::Sprite s(tex);
+    s.setScale({ scale, scale });
+    if (flip) {
+        s.setOrigin({ (float)tex.getSize().x, 0 });
+        s.setPosition({ x + tex.getSize().x * scale, y + bob });
+    }
+    else {
+        s.setPosition({ x, y + bob });
+    }
+    if (flash > 0) {
+        uint8_t c = (uint8_t)max(0.f, 255.f - flash * 180.f);
+        s.setColor(sf::Color(255, c, c));
+    }
+    else if (enraged) {
+        s.setColor(sf::Color(255, 135, 135));
+    }
+    w.draw(s);
+}
 
-    sf::RectangleShape r({ width, 55 });
+void healthBar(sf::RenderWindow& w, sf::Font& f, float x, float y,
+    int pv, int maxPV, float displayPV, sf::Color color, string label) {
+    text(w, f, label, 16, x, y - 22, WHITE);
+    rect(w, x, y, 250, 18, sf::Color(40, 40, 60));
+    float displayRatio = max(0.f, displayPV) / (float)maxPV;
+    rect(w, x, y, 250 * displayRatio, 18, sf::Color(200, 80, 80));
+    float ratio = max(0, pv) / (float)maxPV;
+    rect(w, x, y, 250 * ratio, 18, color);
+    sf::RectangleShape outline({ 250, 18 });
+    outline.setPosition({ x, y });
+    outline.setFillColor(sf::Color::Transparent);
+    outline.setOutlineColor(GOLD);
+    outline.setOutlineThickness(2);
+    w.draw(outline);
+    text(w, f, to_string(pv) + " / " + to_string(maxPV) + " PV", 14, x + 8, y + 1, WHITE);
+}
+
+void manaBar(sf::RenderWindow& w, sf::Font& f, float x, float y, int mana, int maxMana) {
+    rect(w, x, y, 200, 12, sf::Color(40, 40, 60));
+    float ratio = max(0, mana) / (float)maxMana;
+    rect(w, x, y, 200 * ratio, 12, BLUE);
+    text(w, f, "Mana " + to_string(mana) + "/" + to_string(maxMana), 13, x, y + 14, BLUE);
+}
+
+void drawButton(sf::RenderWindow& w, sf::Font& f, string label,
+    float x, float y, float ww, sf::Color color) {
+    sf::RectangleShape r({ ww, 55 });
     r.setPosition({ x, y });
     r.setFillColor(color);
     r.setOutlineColor(GOLD);
     r.setOutlineThickness(2);
     w.draw(r);
-
-    sf::Text t(font, label, 21);
+    sf::Text t(f, label, 18);
     t.setFillColor(WHITE);
-
-    t.setPosition({
-        x + (width - t.getLocalBounds().size.x) / 2,
-        y + 14
-        });
-
+    t.setPosition({ x + (ww - t.getLocalBounds().size.x) / 2, y + 16 });
     w.draw(t);
 }
 
-// =====================================================
-// DRAWING HELPERS
-// =====================================================
-
-void circle(sf::RenderWindow& w, float x, float y,
-    float radius, sf::Color color) {
-
-    sf::CircleShape c(radius);
-    c.setPosition({ x, y });
-    c.setFillColor(color);
-    w.draw(c);
-}
-
-void rect(sf::RenderWindow& w, float x, float y,
-    float width, float height, sf::Color color) {
-
-    sf::RectangleShape r({ width, height });
-    r.setPosition({ x, y });
-    r.setFillColor(color);
-    w.draw(r);
-}
-
-void polygon(sf::RenderWindow& w, sf::Color color,
-    initializer_list<sf::Vector2f> points) {
-
-    sf::ConvexShape shape;
-    shape.setPointCount(points.size());
-
-    int i = 0;
-
-    for (auto p : points)
-        shape.setPoint(i++, p);
-
-    shape.setFillColor(color);
-    w.draw(shape);
-}
-
-void line(sf::RenderWindow& w,
-    float x1, float y1, float x2, float y2,
-    float thickness, sf::Color color) {
-
-    float dx = x2 - x1;
-    float dy = y2 - y1;
-
-    sf::RectangleShape r({
-        sqrt(dx * dx + dy * dy), thickness
-        });
-
-    r.setPosition({ x1, y1 });
-
-    r.setRotation(sf::degrees(
-        atan2(dy, dx) * 180 / 3.14159265f
-    ));
-
-    r.setFillColor(color);
-    w.draw(r);
-}
-
-// =====================================================
-// MAGICAL AURA
-// =====================================================
-
-void drawAura(sf::RenderWindow& w,
-    float x, float y, float radius,
-    sf::Color color) {
-
-    for (int i = 4; i >= 1; i--) {
-
-        sf::CircleShape aura(radius + i * 10);
-
-        aura.setPosition({
-            x - i * 10,
-            y - i * 10
-            });
-
-        aura.setFillColor(sf::Color::Transparent);
-
-        aura.setOutlineColor(sf::Color(
-            color.r, color.g, color.b,
-            static_cast<std::uint8_t>(35 / i)
-        ));
-
-        aura.setOutlineThickness(3);
-
-        w.draw(aura);
-    }
-}
-
-// =====================================================
-// ANIME EYES
-// =====================================================
-
-void animeEye(sf::RenderWindow& w,
-    float x, float y, sf::Color iris) {
-
-    sf::CircleShape eye(13);
-
-    eye.setScale({ 1.f, 1.35f });
-    eye.setPosition({ x, y });
-
-    eye.setFillColor(WHITE);
-    eye.setOutlineColor(sf::Color(35, 25, 35));
-    eye.setOutlineThickness(2);
-
-    w.draw(eye);
-
-    circle(w, x + 5, y + 9, 8, iris);
-    circle(w, x + 9, y + 13, 4, sf::Color::Black);
-    circle(w, x + 5, y + 9, 3, WHITE);
-
-    line(w, x, y + 5, x - 4, y - 3,
-        3, sf::Color(30, 20, 30));
-
-    line(w, x + 20, y + 5, x + 25, y - 3,
-        3, sf::Color(30, 20, 30));
-}
-
-// =====================================================
-// FANTASY BACKGROUND
-// =====================================================
-
-void drawBackground(sf::RenderWindow& w) {
-
-    w.clear(BG);
-
-    // Moon
-    drawAura(w, 865, 85, 35, BLUE);
-
-    circle(w, 830, 55, 48,
-        sf::Color(230, 230, 255));
-
-    circle(w, 850, 43, 12,
-        sf::Color(190, 195, 230));
-
-    circle(w, 820, 80, 8,
-        sf::Color(190, 195, 230));
-
-    // Stars
-    for (int i = 0; i < 35; i++) {
-
-        float x = (i * 137) % 1080;
-        float y = (i * 79) % 350;
-
-        circle(w, x, y, (i % 3) + 1,
-            i % 2 == 0 ? GOLD : WHITE);
-    }
-
-    // Mountains
-    polygon(w, sf::Color(25, 31, 65), {
-        { 0, 420 },{ 140, 220 },{ 290, 420 }
-        });
-
-    polygon(w, sf::Color(30, 35, 75), {
-        { 200, 420 },{ 450, 175 },{ 700, 420 }
-        });
-
-    polygon(w, sf::Color(25, 31, 65), {
-        { 600, 420 },{ 850, 210 },{ 1100, 420 }
-        });
-
-    // Castle
-    rect(w, 410, 285, 260, 135,
-        sf::Color(27, 31, 59));
-
-    rect(w, 450, 230, 55, 190,
-        sf::Color(32, 37, 68));
-
-    rect(w, 575, 230, 55, 190,
-        sf::Color(32, 37, 68));
-
-    polygon(w, sf::Color(65, 45, 80), {
-        { 430, 235 },{ 477, 155 },{ 525, 235 }
-        });
-
-    polygon(w, sf::Color(65, 45, 80), {
-        { 555, 235 },{ 603, 155 },{ 650, 235 }
-        });
-
-    polygon(w, sf::Color(55, 40, 75), {
-        { 485, 285 },{ 540, 210 },{ 595, 285 }
-        });
-
-    // Castle windows
-    rect(w, 470, 285, 15, 35, GOLD);
-    rect(w, 590, 285, 15, 35, GOLD);
-
-    rect(w, 525, 330, 35, 60,
-        sf::Color(120, 75, 95));
-
-    // Ground
-    rect(w, 0, 420, 1100, 300,
-        sf::Color(23, 30, 48));
-
-    line(w, 0, 490, 1100, 490,
-        2, sf::Color(55, 65, 90));
-
-    line(w, 0, 600, 1100, 600,
-        2, sf::Color(55, 65, 90));
-
-    // Stones
-    for (int i = 0; i < 18; i++) {
-
-        float x = (i * 83) % 1080;
-        float y = 450 + (i * 37) % 230;
-
-        circle(w, x, y, 3 + i % 4,
-            sf::Color(65, 72, 95));
-    }
-
-    // Magic crystals
-    polygon(w, sf::Color(60, 130, 220), {
-        { 55, 420 },{ 70, 350 },{ 85, 420 }
-        });
-
-    polygon(w, sf::Color(100, 170, 255), {
-        { 75, 420 },{ 90, 375 },{ 105, 420 }
-        });
-
-    polygon(w, sf::Color(60, 130, 220), {
-        { 990, 420 },{ 1010, 340 },{ 1030, 420 }
-        });
-
-    // Torches
-    line(w, 100, 390, 100, 465,
-        8, sf::Color(100, 65, 40));
-
-    drawAura(w, 100, 365, 8,
-        sf::Color(255, 130, 40));
-
-    circle(w, 100, 365, 10,
-        sf::Color(255, 150, 40));
-
-    line(w, 980, 390, 980, 465,
-        8, sf::Color(100, 65, 40));
-
-    drawAura(w, 980, 365, 8,
-        sf::Color(255, 130, 40));
-
-    circle(w, 980, 365, 10,
-        sf::Color(255, 150, 40));
-}
-
-// =====================================================
-// ANIME HERO CHARACTERS
-// =====================================================
-
-void drawHero(sf::RenderWindow& w, int type,
-    float x, float y, float motion = 0) {
-
-    sf::Color skin(255, 205, 175);
-    sf::Color armor;
-    sf::Color hair;
-    sf::Color accent;
-
-    if (type == 0) {
-        armor = sf::Color(35, 75, 145);
-        hair = sf::Color(235, 190, 75);
-        accent = GOLD;
-    }
-    else if (type == 1) {
-        armor = sf::Color(95, 40, 165);
-        hair = sf::Color(85, 45, 145);
-        accent = sf::Color(190, 120, 255);
+void drawBackground(sf::RenderWindow& w, sf::Texture& bgTex, int lvl) {
+    if (bgTex.getSize().x > 0) {
+        sf::Sprite bg(bgTex);
+        float scaleX = 1100.f / bgTex.getSize().x;
+        float scaleY = 720.f / bgTex.getSize().y;
+        bg.setScale({ scaleX, scaleY });
+        if (screen == 3 && lvl == 2) {
+            bg.setColor(sf::Color(255, 225, 190));
+        }
+        else {
+            bg.setColor(sf::Color::White);
+        }
+        w.draw(bg);
     }
     else {
-        armor = sf::Color(35, 115, 75);
-        hair = sf::Color(45, 85, 55);
-        accent = sf::Color(130, 230, 145);
+        w.clear(BG);
+        float t = animClock.getElapsedTime().asSeconds();
+        circle(w, 950, 100, 50, sf::Color(230, 230, 255));
+        for (int i = 0; i < 60; i++) {
+            float tw = 0.5f + 0.5f * sin(t * 2.f + i);
+            sf::Color c = GOLD;
+            c.a = (uint8_t)(80 + tw * 175);
+            circle(w, (float)((i * 137) % 1100), (float)((i * 79) % 350), 1.f + (i % 3), c);
+        }
+        rect(w, 0, 500, 1100, 220, sf::Color(25, 20, 40));
+        rect(w, 0, 680, 1100, 40, sf::Color(15, 12, 30));
     }
+}
 
-    // Shadow
-    sf::CircleShape shadow(65);
-    shadow.setScale({ 1.4f, 0.22f });
+void drawProjectiles(sf::RenderWindow& w) {
+    for (auto& p : projectiles) {
+        if (!p.alive) continue;
+        if (p.shapeType == 0) {
+            for (int i = 3; i >= 1; i--) {
+                sf::CircleShape glow(p.radius + i * 6);
+                glow.setOrigin({ p.radius + i * 6, p.radius + i * 6 });
+                glow.setPosition({ p.x, p.y });
+                glow.setFillColor(sf::Color(p.color.r, p.color.g, p.color.b, (uint8_t)(60 / i)));
+                w.draw(glow);
+            }
+            circle(w, p.x - p.radius, p.y - p.radius, p.radius, p.color);
+            circle(w, p.x - p.radius * 0.4f, p.y - p.radius * 0.4f, p.radius * 0.4f, WHITE);
+        }
+        else if (p.shapeType == 1) {
+            sf::RectangleShape arrow({ 34.f, 4.f });
+            arrow.setOrigin({ 17.f, 2.f });
+            arrow.setPosition({ p.x, p.y });
+            arrow.setRotation(sf::degrees(p.angleDeg));
+            arrow.setFillColor(GOLD);
+            w.draw(arrow);
+        }
+        else {
+            for (int i = 3; i >= 1; i--) {
+                sf::CircleShape flame(p.radius + i * 5);
+                flame.setOrigin({ p.radius + i * 5, p.radius + i * 5 });
+                flame.setPosition({ p.x, p.y });
+                flame.setFillColor(sf::Color(255, (uint8_t)(80 + i * 20), 20, (uint8_t)(80 / i)));
+                w.draw(flame);
+            }
+            circle(w, p.x - p.radius, p.y - p.radius, p.radius, FIRE);
+            circle(w, p.x - p.radius * 0.5f, p.y - p.radius * 0.5f, p.radius * 0.5f, sf::Color(255, 220, 80));
+        }
+    }
+}
 
-    shadow.setPosition({ x + 5, y + 295 });
-    shadow.setFillColor(sf::Color(5, 5, 15, 180));
+void drawParticles(sf::RenderWindow& w) {
+    for (auto& p : particles) {
+        if (p.life <= 0) continue;
+        float alpha = (p.life / p.maxLife) * 255;
+        circle(w, p.x, p.y, p.size, sf::Color(p.color.r, p.color.g, p.color.b, (uint8_t)alpha));
+    }
+}
 
-    w.draw(shadow);
+void drawDamageNumbers(sf::RenderWindow& w, sf::Font& f) {
+    for (auto& d : damageNumbers) {
+        if (d.life <= 0) continue;
+        float alpha = (d.life / d.maxLife) * 255;
+        sf::Text t(f, d.text, 26);
+        t.setFillColor(sf::Color(d.color.r, d.color.g, d.color.b, (uint8_t)alpha));
+        t.setOutlineColor(sf::Color(0, 0, 0, (uint8_t)alpha));
+        t.setOutlineThickness(2);
+        t.setPosition({ d.x, d.y });
+        w.draw(t);
+    }
+}
 
-    // Aura
-    drawAura(w, x + 95, y + 150, 35, accent);
+void checkDragonEnrage() {
+    if (enemyType == 1 && !dragonEnraged && enemyPV > 0 && enemyPV <= enemyMaxPV / 2) {
+        dragonEnraged = true;
+        enemyATK += 12;
+        enemySpeed += 25.f;
+        shake = 1.6f;
+        spawnParticles(getEnemyCenterX(), 340.f, FIRE, 30, 300.f);
+        message = "LE DRAGON EST ENRAGE (+12 ATK) !";
+    }
+}
 
-    // Cape
-    if (type != 2) {
+void doHeroAttack(int type) {
+    if (!playerTurn || gameOver) return;
 
-        polygon(w,
-            type == 0 ?
-            sf::Color(115, 25, 45) :
-            sf::Color(55, 20, 100), {
+    float hx = getHeroCenterX();
+    float ex = getEnemyCenterX();
+    float dist = getDistanceX();
+    float dirX = (ex >= hx) ? 1.f : -1.f;
+    float spawnY = heroPosY + 130.f;
+    bool isCrit = (rand() % 100) < 10;
 
-            { x + 45, y + 105 },
-            { x + 145, y + 105 },
-            { x + 175, y + 280 },
-            { x + 10, y + 280 }
-            });
+    if (type == 1) {
+        if (heroType == 0) {
+            heroLungeMax = 0.3f; heroLungeTimer = 0.3f;
+            heroAttacking = true; heroAttackTimer = 0.4f;
+            if (dist <= 180.f) {
+                int dmg = isCrit ? (int)(heroATK * 1.5f) : heroATK;
+                enemyPV = max(0, enemyPV - dmg);
+                enemyFlash = 1.f; shake = isCrit ? 1.5f : 1.f;
+                spawnParticles(ex, 330.f, isCrit ? GOLD : WHITE, 18, 220);
+                spawnDamageNumber(ex - 30.f, 240.f, dmg, isCrit ? GOLD : RED, isCrit);
+                showSlash = true; slashTimer = 0.25f;
+                message = isCrit ? "COUP CRITIQUE !" : "Attaque epee !";
+                totalDamage += dmg; hitsLanded++;
+                checkDragonEnrage();
+            }
+            else {
+                message = "Trop loin ! Approche-toi (< 180 px)";
+            }
+            endPlayerTurn();
+        }
+        else if (heroType == 1) {
+            Projectile p;
+            p.x = hx + dirX * 40.f; p.y = spawnY;
+            p.vx = dirX * 620.f; p.vy = 0.f;
+            p.radius = 18; p.color = PURPLE;
+            p.damage = isCrit ? (int)(heroATK * 1.5f) : heroATK;
+            p.fromHero = true; p.alive = true; p.special = false; p.crit = isCrit;
+            p.shapeType = 0;
+            projectiles.push_back(p);
+            showMagicRune = true; runeTimer = 0.4f;
+            heroLungeMax = 0.25f; heroLungeTimer = 0.25f;
+            heroAttacking = true; heroAttackTimer = 0.4f;
+            message = "Boule magique lancee !";
+            endPlayerTurn();
+        }
+        else {
+            Projectile p;
+            p.x = hx + dirX * 40.f; p.y = spawnY;
+            p.vx = dirX * 920.f; p.vy = 0.f;
+            p.angleDeg = (dirX > 0) ? 0.f : 180.f;
+            p.radius = 8; p.color = GOLD;
+            p.damage = isCrit ? (int)(heroATK * 1.5f) : heroATK;
+            p.fromHero = true; p.alive = true; p.special = false; p.crit = isCrit;
+            p.shapeType = 1;
+            projectiles.push_back(p);
+            heroLungeMax = 0.25f; heroLungeTimer = 0.25f;
+            heroAttacking = true; heroAttackTimer = 0.4f;
+            message = "Fleche tiree !";
+            endPlayerTurn();
+        }
+    }
+    else if (type == 2) {
+        if (heroType == 1 && heroMana >= 20) {
+            Projectile p;
+            p.x = hx + dirX * 40.f; p.y = spawnY;
+            p.vx = dirX * 560.f; p.vy = 0.f;
+            p.radius = 28; p.color = PURPLE;
+            p.damage = isCrit ? (int)(45 * 1.5f) : 45;
+            p.fromHero = true; p.alive = true; p.special = true; p.crit = isCrit;
+            p.shapeType = 0;
+            projectiles.push_back(p);
+            heroMana -= 20;
+            showMagicRune = true; runeTimer = 0.6f;
+            heroLungeMax = 0.3f; heroLungeTimer = 0.3f;
+            message = "Sort SPECIAL !";
+            heroAttacking = true; heroAttackTimer = 0.5f;
+            endPlayerTurn();
+        }
+        else if (heroType == 0) {
+            heroLungeMax = 0.35f; heroLungeTimer = 0.35f;
+            heroAttacking = true; heroAttackTimer = 0.5f;
+            if (dist <= 210.f) {
+                int dmg = isCrit ? 75 : 50;
+                enemyPV = max(0, enemyPV - dmg);
+                enemyFlash = 1.f; shake = 1.6f;
+                spawnParticles(ex, 330.f, RED, 25, 300);
+                spawnDamageNumber(ex - 30.f, 240.f, dmg, GOLD, isCrit);
+                showSlash = true; slashTimer = 0.35f;
+                message = isCrit ? "SPECIAL CRITIQUE !" : "COUP SPECIAL !";
+                totalDamage += dmg; hitsLanded++;
+                checkDragonEnrage();
+            }
+            else {
+                message = "Trop loin pour le special (< 210 px)";
+            }
+            endPlayerTurn();
+        }
+        else if (heroType == 2) {
+            Projectile p;
+            p.x = hx + dirX * 40.f; p.y = spawnY;
+            p.vx = dirX * 1150.f; p.vy = 0.f;
+            p.angleDeg = (dirX > 0) ? 0.f : 180.f;
+            p.radius = 10; p.color = GOLD;
+            p.damage = isCrit ? 60 : 40;
+            p.fromHero = true; p.alive = true; p.special = true; p.crit = isCrit;
+            p.shapeType = 1;
+            projectiles.push_back(p);
+            heroLungeMax = 0.3f; heroLungeTimer = 0.3f;
+            message = "Fleche SPECIALE !";
+            heroAttacking = true; heroAttackTimer = 0.5f;
+            endPlayerTurn();
+        }
+        else {
+            message = "Pas assez de mana !";
+        }
+    }
+}
+
+void doEnemyAttack() {
+    enemyAttacking = true; enemyAttackTimer = 0.5f;
+    enemyLungeMax = 0.35f; enemyLungeTimer = 0.35f;
+
+    float hx = getHeroCenterX();
+    float ex = getEnemyCenterX();
+    float dist = getDistanceX();
+    float dirX = (hx >= ex) ? 1.f : -1.f;
+
+    if (enemyType == 1) {
+        Projectile p;
+        p.x = ex + dirX * 40.f; p.y = enemyPosY + 130.f;
+        p.vx = dirX * (dragonEnraged ? 520.f : 420.f);
+        p.vy = 0.f;
+        p.radius = dragonEnraged ? 26.f : 22.f;
+        p.color = FIRE; p.damage = enemyATK;
+        p.fromHero = false; p.alive = true; p.special = dragonEnraged;
+        p.shapeType = 2;
+        projectiles.push_back(p);
+        message = dragonEnraged ? "Dragon ENRAGE : souffle de feu !" : "Le Dragon crache du FEU !";
     }
     else {
-
-        polygon(w, sf::Color(35, 95, 65), {
-            { x + 50, y + 105 },
-            { x + 145, y + 105 },
-            { x + 155, y + 260 },
-            { x + 25, y + 260 }
-            });
+        if (dist <= 230.f) {
+            int dmg = enemyATK;
+            heroPV = max(0, heroPV - dmg);
+            heroFlash = 1.f; shake = 1.f;
+            spawnParticles(hx, 330.f, GREEN, 14, 160);
+            spawnDamageNumber(hx - 30.f, 240.f, dmg, RED);
+            message = "L'ennemi frappe !";
+        }
+        else {
+            message = "L'ennemi est trop loin !";
+        }
     }
-
-    // Legs
-    polygon(w, sf::Color(35, 35, 55), {
-        { x + 55, y + 205 },
-        { x + 90, y + 205 },
-        { x + 85, y + 285 },
-        { x + 45, y + 285 }
-        });
-
-    polygon(w, sf::Color(35, 35, 55), {
-        { x + 105, y + 205 },
-        { x + 140, y + 205 },
-        { x + 155, y + 285 },
-        { x + 115, y + 285 }
-        });
-
-    // Boots
-    rect(w, x + 35, y + 275, 55, 20,
-        sf::Color(85, 45, 35));
-
-    rect(w, x + 115, y + 275, 55, 20,
-        sf::Color(85, 45, 35));
-
-    // Body
-    polygon(w, armor, {
-        { x + 45, y + 100 },
-        { x + 140, y + 100 },
-        { x + 155, y + 220 },
-        { x + 25, y + 220 }
-        });
-
-    // Shoulder armor
-    circle(w, x + 20, y + 105, 27, accent);
-    circle(w, x + 135, y + 105, 27, accent);
-
-    // Chest details
-    polygon(w, accent, {
-        { x + 80, y + 115 },
-        { x + 110, y + 115 },
-        { x + 125, y + 170 },
-        { x + 95, y + 195 },
-        { x + 65, y + 170 }
-        });
-
-    polygon(w, armor, {
-        { x + 85, y + 125 },
-        { x + 105, y + 125 },
-        { x + 115, y + 165 },
-        { x + 95, y + 180 },
-        { x + 75, y + 165 }
-        });
-
-    // Belt
-    rect(w, x + 38, y + 195, 105, 13,
-        sf::Color(100, 55, 35));
-
-    circle(w, x + 82, y + 195, 9, GOLD);
-
-    // Arms
-    line(w, x + 50, y + 125,
-        x + 15, y + 210, 23, armor);
-
-    line(w, x + 140, y + 125,
-        x + 170, y + 195, 23, armor);
-
-    // Gloves
-    circle(w, x + 5, y + 205, 15,
-        sf::Color(65, 45, 40));
-
-    circle(w, x + 165, y + 190, 15,
-        sf::Color(65, 45, 40));
-
-    // Neck
-    rect(w, x + 78, y + 75, 32, 35, skin);
-
-    // Face
-    circle(w, x + 48, y + 5, 45, skin);
-
-    // Hair back
-    polygon(w, hair, {
-        { x + 48, y + 40 },
-        { x + 35, y + 10 },
-        { x + 45, y - 20 },
-        { x + 110, y - 15 },
-        { x + 145, y + 35 },
-        { x + 135, y + 100 },
-        { x + 115, y + 75 },
-        { x + 45, y + 80 }
-        });
-
-    // Face foreground
-    circle(w, x + 50, y + 10, 40, skin);
-
-    // Hair style
-    if (type == 0) {
-
-        polygon(w, hair, {
-            { x + 40, y + 35 },
-            { x + 45, y - 10 },
-            { x + 75, y + 5 },
-            { x + 95, y - 15 },
-            { x + 125, y + 15 },
-            { x + 112, y + 45 },
-            { x + 90, y + 30 },
-            { x + 70, y + 45 }
-            });
-
-        line(w, x + 75, y + 5,
-            x + 95, y + 20, 3, GOLD);
-    }
-    else if (type == 1) {
-
-        polygon(w, hair, {
-            { x + 35, y + 35 },
-            { x + 45, y - 15 },
-            { x + 75, y + 5 },
-            { x + 105, y - 20 },
-            { x + 140, y + 25 },
-            { x + 115, y + 40 },
-            { x + 95, y + 30 },
-            { x + 75, y + 48 }
-            });
-
-        line(w, x + 55, y + 35,
-            x + 35, y + 90, 6, accent);
-
-        line(w, x + 130, y + 35,
-            x + 145, y + 100, 6, accent);
-    }
-    else {
-
-        polygon(w, hair, {
-            { x + 35, y + 40 },
-            { x + 45, y - 20 },
-            { x + 80, y + 5 },
-            { x + 110, y - 10 },
-            { x + 140, y + 35 },
-            { x + 110, y + 30 },
-            { x + 85, y + 45 }
-            });
-
-        // Ponytail
-        polygon(w, hair, {
-            { x + 125, y + 25 },
-            { x + 165, y + 55 },
-            { x + 145, y + 120 },
-            { x + 120, y + 70 }
-            });
-    }
-
-    // Anime eyes
-    sf::Color eyeColor =
-        type == 1 ? PURPLE :
-        type == 2 ? GREEN : BLUE;
-
-    animeEye(w, x + 67, y + 42, eyeColor);
-    animeEye(w, x + 105, y + 42, eyeColor);
-
-    // Eyebrows
-    line(w, x + 65, y + 38,
-        x + 88, y + 35, 3, hair);
-
-    line(w, x + 105, y + 35,
-        x + 128, y + 38, 3, hair);
-
-    // Nose and mouth
-    circle(w, x + 96, y + 78, 3,
-        sf::Color(190, 120, 110));
-
-    line(w, x + 87, y + 88,
-        x + 105, y + 88, 2,
-        sf::Color(145, 65, 75));
-
-    // Warrior sword
-    if (type == 0) {
-
-        line(w, x + 165, y + 195,
-            x + 225 + motion, y + 25, 10, WHITE);
-
-        line(w, x + 158, y + 175,
-            x + 185, y + 185, 9, GOLD);
-
-        polygon(w, GOLD, {
-            { x + 225 + motion, y + 25 },
-            { x + 212 + motion, y + 62 },
-            { x + 235 + motion, y + 52 }
-            });
-
-        drawAura(w, x + 220 + motion, y + 40,
-            8, BLUE);
-    }
-
-    // Mage staff
-    else if (type == 1) {
-
-        line(w, x + 165, y + 205,
-            x + 205 + motion, y + 10, 10,
-            sf::Color(105, 65, 45));
-
-        drawAura(w, x + 190 + motion, y + 5,
-            15, PURPLE);
-
-        circle(w, x + 180 + motion, y - 15,
-            24, PURPLE);
-
-        circle(w, x + 193 + motion, y - 5,
-            9, WHITE);
-
-        circle(w, x + 170, y + 15, 6, GOLD);
-    }
-
-    // Archer bow
-    else {
-
-        sf::CircleShape bow(65);
-
-        bow.setPosition({ x + 135, y + 75 });
-        bow.setScale({ 0.5f, 1.1f });
-
-        bow.setFillColor(sf::Color::Transparent);
-        bow.setOutlineColor(GOLD);
-        bow.setOutlineThickness(7);
-
-        w.draw(bow);
-
-        line(w, x + 170, y + 75,
-            x + 170, y + 215, 2, WHITE);
-
-        line(w, x + 165, y + 145,
-            x + 230 + motion, y + 145, 4, GOLD);
-
-        polygon(w, WHITE, {
-            { x + 230 + motion, y + 145 },
-            { x + 215 + motion, y + 135 },
-            { x + 215 + motion, y + 155 }
-            });
-    }
+    playerTurn = true;
+    turnCount++;
 }
-
-// =====================================================
-// ANIME GOBLIN
-// =====================================================
-
-void drawGoblin(sf::RenderWindow& w, float x, float y) {
-
-    sf::Color skin(75, 155, 65);
-    sf::Color dark(35, 75, 40);
-
-    // Shadow
-    sf::CircleShape shadow(75);
-    shadow.setScale({ 1.5f, 0.2f });
-    shadow.setPosition({ x, y + 280 });
-    shadow.setFillColor(sf::Color(5, 5, 15));
-
-    w.draw(shadow);
-
-    // Aura
-    drawAura(w, x + 100, y + 130, 30, GREEN);
-
-    // Ears
-    polygon(w, skin, {
-        { x + 45, y + 65 },
-        { x - 30, y - 5 },
-        { x + 5, y + 115 }
-        });
-
-    polygon(w, skin, {
-        { x + 150, y + 65 },
-        { x + 225, y - 5 },
-        { x + 190, y + 115 }
-        });
-
-    // Inner ears
-    polygon(w, sf::Color(180, 85, 85), {
-        { x + 25, y + 45 },
-        { x - 10, y + 10 },
-        { x + 25, y + 90 }
-        });
-
-    polygon(w, sf::Color(180, 85, 85), {
-        { x + 170, y + 45 },
-        { x + 205, y + 10 },
-        { x + 170, y + 90 }
-        });
-
-    // Legs
-    line(w, x + 65, y + 195,
-        x + 45, y + 275, 28, dark);
-
-    line(w, x + 140, y + 195,
-        x + 160, y + 275, 28, dark);
-
-    // Feet
-    circle(w, x + 25, y + 260, 20, skin);
-    circle(w, x + 145, y + 260, 20, skin);
-
-    // Body
-    circle(w, x + 35, y + 105, 75, dark);
-    circle(w, x + 45, y + 110, 65, skin);
-
-    // Belly armor
-    circle(w, x + 65, y + 145, 38,
-        sf::Color(145, 165, 75));
-
-    // Armor strap
-    line(w, x + 30, y + 115,
-        x + 150, y + 190, 10,
-        sf::Color(95, 55, 30));
-
-    // Arms
-    line(w, x + 35, y + 130,
-        x - 5, y + 205, 25, skin);
-
-    line(w, x + 150, y + 130,
-        x + 185, y + 195, 25, skin);
-
-    // Head
-    circle(w, x + 35, y + 5, 60, skin);
-
-    // Hair spikes
-    polygon(w, dark, {
-        { x + 30, y + 35 },
-        { x + 20, y - 30 },
-        { x + 60, y + 5 },
-        { x + 85, y - 35 },
-        { x + 105, y + 5 },
-        { x + 145, y - 20 },
-        { x + 135, y + 45 }
-        });
-
-    // Face
-    polygon(w, sf::Color(110, 170, 70), {
-        { x + 50, y + 50 },
-        { x + 145, y + 50 },
-        { x + 125, y + 110 },
-        { x + 75, y + 110 }
-        });
-
-    // Eyes
-    circle(w, x + 55, y + 48, 15, GOLD);
-    circle(w, x + 115, y + 48, 15, GOLD);
-
-    circle(w, x + 63, y + 53, 7, sf::Color(20, 20, 20));
-    circle(w, x + 123, y + 53, 7, sf::Color(20, 20, 20));
-
-    circle(w, x + 65, y + 48, 4, WHITE);
-    circle(w, x + 125, y + 48, 4, WHITE);
-
-    // Eyebrows
-    line(w, x + 48, y + 38,
-        x + 80, y + 45, 6, dark);
-
-    line(w, x + 105, y + 45,
-        x + 140, y + 38, 6, dark);
-
-    // Nose
-    circle(w, x + 87, y + 83, 10, dark);
-
-    // Mouth
-    line(w, x + 65, y + 105,
-        x + 125, y + 105, 5, RED);
-
-    // Teeth
-    polygon(w, WHITE, {
-        { x + 72, y + 105 },
-        { x + 85, y + 105 },
-        { x + 80, y + 120 }
-        });
-
-    polygon(w, WHITE, {
-        { x + 105, y + 105 },
-        { x + 118, y + 105 },
-        { x + 112, y + 120 }
-        });
-
-    // Weapon
-    line(w, x + 175, y + 200,
-        x + 215, y + 95, 13,
-        sf::Color(110, 65, 35));
-
-    circle(w, x + 207, y + 85, 17,
-        sf::Color(120, 85, 50));
-
-    circle(w, x + 215, y + 70, 12,
-        sf::Color(100, 65, 40));
-}
-
-// =====================================================
-// LEGENDARY DRAGON
-// =====================================================
-
-void drawDragon(sf::RenderWindow& w, float x, float y) {
-
-    sf::Color dragon(155, 35, 55);
-    sf::Color dark(75, 15, 35);
-    sf::Color gold(255, 175, 55);
-
-    // Shadow
-    sf::CircleShape shadow(105);
-    shadow.setScale({ 1.6f, 0.2f });
-    shadow.setPosition({ x - 10, y + 300 });
-    shadow.setFillColor(sf::Color(5, 5, 15));
-
-    w.draw(shadow);
-
-    // Aura
-    drawAura(w, x + 140, y + 140, 65, RED);
-
-    // Wings
-    polygon(w, dark, {
-        { x + 65, y + 130 },
-        { x - 65, y - 30 },
-        { x - 25, y + 170 },
-        { x + 50, y + 235 }
-        });
-
-    polygon(w, sf::Color(145, 30, 55), {
-        { x + 70, y + 140 },
-        { x - 35, y + 5 },
-        { x - 5, y + 170 },
-        { x + 60, y + 205 }
-        });
-
-    polygon(w, dark, {
-        { x + 185, y + 130 },
-        { x + 315, y - 30 },
-        { x + 280, y + 170 },
-        { x + 205, y + 235 }
-        });
-
-    polygon(w, sf::Color(145, 30, 55), {
-        { x + 180, y + 140 },
-        { x + 285, y + 5 },
-        { x + 260, y + 170 },
-        { x + 190, y + 205 }
-        });
-
-    // Wing bones
-    line(w, x + 65, y + 130,
-        x - 45, y + 10, 7, gold);
-
-    line(w, x + 65, y + 130,
-        x - 25, y + 165, 7, gold);
-
-    line(w, x + 185, y + 130,
-        x + 295, y + 10, 7, gold);
-
-    line(w, x + 185, y + 130,
-        x + 275, y + 165, 7, gold);
-
-    // Tail
-    polygon(w, dragon, {
-        { x + 155, y + 205 },
-        { x + 230, y + 245 },
-        { x + 300, y + 215 },
-        { x + 265, y + 275 },
-        { x + 180, y + 245 }
-        });
-
-    polygon(w, gold, {
-        { x + 285, y + 215 },
-        { x + 325, y + 190 },
-        { x + 305, y + 235 }
-        });
-
-    // Body
-    circle(w, x + 35, y + 105, 90, dark);
-    circle(w, x + 50, y + 110, 82, dragon);
-
-    // Belly
-    circle(w, x + 75, y + 150, 55,
-        sf::Color(220, 140, 80));
-
-    // Belly scales
-    for (int i = 0; i < 4; i++) {
-
-        line(w, x + 65, y + 170 + i * 12,
-            x + 145, y + 170 + i * 12,
-            2, sf::Color(165, 85, 55));
-    }
-
-    // Legs
-    line(w, x + 70, y + 205,
-        x + 55, y + 285, 35, dark);
-
-    line(w, x + 165, y + 205,
-        x + 180, y + 285, 35, dark);
-
-    // Claws
-    for (int i = 0; i < 3; i++) {
-
-        polygon(w, gold, {
-            { x + 35 + i * 15, y + 275 },
-            { x + 45 + i * 15, y + 275 },
-            { x + 42 + i * 15, y + 295 }
-            });
-
-        polygon(w, gold, {
-            { x + 160 + i * 15, y + 275 },
-            { x + 170 + i * 15, y + 275 },
-            { x + 167 + i * 15, y + 295 }
-            });
-    }
-
-    // Back spikes
-    for (int i = 0; i < 5; i++) {
-
-        float sx = x + 40 + i * 35;
-
-        polygon(w, gold, {
-            { sx, y + 110 },
-            { sx + 15, y + 55 },
-            { sx + 30, y + 120 }
-            });
-    }
-
-    // Head
-    circle(w, x + 70, y + 5, 62, dragon);
-
-    // Horns
-    polygon(w, gold, {
-        { x + 85, y + 20 },
-        { x + 45, y - 50 },
-        { x + 110, y + 5 }
-        });
-
-    polygon(w, gold, {
-        { x + 150, y + 20 },
-        { x + 195, y - 50 },
-        { x + 145, y + 5 }
-        });
-
-    // Snout
-    circle(w, x + 110, y + 65, 36,
-        sf::Color(205, 90, 70));
-
-    // Eyes
-    circle(w, x + 100, y + 40, 13, GOLD);
-    circle(w, x + 155, y + 40, 13, GOLD);
-
-    circle(w, x + 108, y + 45, 5, sf::Color::Black);
-    circle(w, x + 160, y + 45, 5, sf::Color::Black);
-
-    // Eyebrows
-    line(w, x + 90, y + 25,
-        x + 120, y + 32, 7, dark);
-
-    line(w, x + 145, y + 32,
-        x + 175, y + 25, 7, dark);
-
-    // Nostrils
-    circle(w, x + 125, y + 82, 5, dark);
-    circle(w, x + 153, y + 82, 5, dark);
-
-    // Mouth
-    line(w, x + 115, y + 100,
-        x + 175, y + 100, 5, dark);
-
-    // Teeth
-    polygon(w, WHITE, {
-        { x + 120, y + 100 },
-        { x + 135, y + 100 },
-        { x + 130, y + 115 }
-        });
-
-    polygon(w, WHITE, {
-        { x + 155, y + 100 },
-        { x + 170, y + 100 },
-        { x + 165, y + 115 }
-        });
-}
-
-// =====================================================
-// HEALTH BAR
-// =====================================================
-
-void healthBar(sf::RenderWindow& w, sf::Font& font,
-    float x, float y, int pv, int maximum) {
-
-    rect(w, x, y, 250, 23, RED);
-
-    float ratio = max(0, pv) /
-        static_cast<float>(maximum);
-
-    rect(w, x, y, 250 * ratio, 23, GREEN);
-
-    text(w, font,
-        to_string(max(0, pv)) +
-        " / " + to_string(maximum) + " HP",
-        17, x + 80, y + 29);
-}
-
-// =====================================================
-// HIT EFFECT
-// =====================================================
-
-void drawHitEffect(sf::RenderWindow& w,
-    float x, float y, float progress) {
-
-    float radius = 12 + progress * 55;
-
-    sf::CircleShape flash(radius);
-
-    flash.setOrigin({ radius, radius });
-    flash.setPosition({ x, y });
-
-    flash.setFillColor(sf::Color::Transparent);
-    flash.setOutlineColor(GOLD);
-    flash.setOutlineThickness(5);
-
-    w.draw(flash);
-
-    for (int i = 0; i < 8; i++) {
-
-        float angle = i * 0.785f;
-        float distance = 20 + progress * 65;
-
-        float sx = x + cos(angle) * distance;
-        float sy = y + sin(angle) * distance;
-
-        circle(w, sx, sy, 5, GOLD);
-    }
-}
-
-// =====================================================
-// MAIN
-// =====================================================
 
 int main() {
-
-    sf::RenderWindow window(
-        sf::VideoMode({ 1100, 720 }),
-        "BATTLE ARENA - Anime RPG"
-    );
-
+    srand((unsigned int)time(nullptr));
+    sf::RenderWindow window(sf::VideoMode({ 1100, 720 }), "BATTLE ARENA");
     window.setFramerateLimit(60);
-
     sf::Font font;
-
     if (!font.openFromFile("C:/Windows/Fonts/arial.ttf")) {
-
-        cout << "Font not found!" << endl;
-        return 1;
+        cout << "Font not found" << endl; return 1;
     }
 
+    sf::Texture fallbackBg = loadTex("background");
+    sf::Texture levelBg[3] = {
+        loadTex("bg_level1"),
+        loadTex("bg_level2"),
+        loadTex("bg_level3")
+    };
+    sf::Texture heroTex[3] = { loadTex("warrior"), loadTex("mage"), loadTex("archer") };
+    sf::Texture enemyTex[2] = { loadTex("gobelin"), loadTex("dragon") };
+    sf::Texture profVictoryTex = loadTex("prof_victory");
+    sf::Texture profGameOverTex = loadTex("prof_gameover");
+
     while (window.isOpen()) {
+        float dt = globalClock.restart().asSeconds();
+        if (dt > 0.05f) dt = 0.05f;
 
-        float elapsed =
-            animationClock.getElapsedTime().asSeconds();
+        if (shake > 0) shake -= dt * 4;
+        if (enemyFlash > 0) enemyFlash -= dt * 3;
+        if (heroFlash > 0) heroFlash -= dt * 3;
+        if (heroAttackTimer > 0) { heroAttackTimer -= dt; if (heroAttackTimer <= 0) heroAttacking = false; }
+        if (enemyAttackTimer > 0) { enemyAttackTimer -= dt; if (enemyAttackTimer <= 0) enemyAttacking = false; }
+        if (slashTimer > 0) { slashTimer -= dt; if (slashTimer <= 0) showSlash = false; }
+        if (runeTimer > 0) { runeTimer -= dt; if (runeTimer <= 0) showMagicRune = false; }
 
-        if (attacking) {
+        if (heroLungeTimer > 0.f) {
+            heroLungeTimer -= dt;
+            float prog = 1.f - max(0.f, heroLungeTimer) / heroLungeMax;
+            float dir = (enemyPosX >= heroPosX) ? 1.f : -1.f;
+            heroLungeX = sin(prog * 3.14159f) * 65.f * dir;
+        }
+        else heroLungeX = 0.f;
 
-            animationTime = elapsed;
+        if (enemyLungeTimer > 0.f) {
+            enemyLungeTimer -= dt;
+            float prog = 1.f - max(0.f, enemyLungeTimer) / enemyLungeMax;
+            float dir = (heroPosX >= enemyPosX) ? 1.f : -1.f;
+            enemyLungeX = sin(prog * 3.14159f) * 65.f * dir;
+        }
+        else enemyLungeX = 0.f;
 
-            if (animationTime >= 0.55f) {
+        if (heroDisplayPV > heroPV) heroDisplayPV -= dt * 80.f;
+        if (heroDisplayPV < heroPV) heroDisplayPV = (float)heroPV;
+        if (enemyDisplayPV > enemyPV) enemyDisplayPV -= dt * 80.f;
+        if (enemyDisplayPV < enemyPV) enemyDisplayPV = (float)enemyPV;
 
-                attacking = false;
-                enemyHit = false;
+        // Mouvement simple en X (gauche/droite seulement)
+        if (screen == 3 && !gameOver) {
+            float dirMove = 0.f;
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Left)) dirMove -= 1.f;
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Right)) dirMove += 1.f;
+            heroPosX = clamp(heroPosX + dirMove * heroSpeed * dt, 30.f, 840.f);
+
+            float dist = getDistanceX();
+            if (dist > 250.f) {
+                float aiDir = (getHeroCenterX() > getEnemyCenterX()) ? 1.f : -1.f;
+                enemyPosX = clamp(enemyPosX + aiDir * enemySpeed * dt, 50.f, 860.f);
             }
         }
 
-        float progress = 0.f;
+        float heroCX = getHeroCenterX();
+        float enemyCX = getEnemyCenterX();
 
-        if (attacking)
-            progress = min(1.f, animationTime / 0.55f);
+        for (auto& p : projectiles) {
+            if (!p.alive) continue;
+            p.x += p.vx * dt; p.y += p.vy * dt;
+            if (p.x < -100 || p.x > 1200) p.alive = false;
 
-        float heroMotion = 0.f;
-        float enemyMotion = 0.f;
-
-        // Animation
-        if (attacking) {
-
-            if (progress < 0.5f) {
-
-                float t = progress * 2.f;
-                heroMotion = 75.f * t;
+            if (p.fromHero && abs(p.x - enemyCX) < 75.f && abs(p.y - (enemyPosY + 130.f)) < 120.f) {
+                enemyPV = max(0, enemyPV - p.damage);
+                enemyFlash = 1.f; shake = p.crit ? 1.5f : 1.f;
+                spawnParticles(p.x, p.y, p.crit ? GOLD : p.color, 20, 250);
+                spawnDamageNumber(p.x - 20.f, p.y - 60.f, p.damage, p.crit ? GOLD : RED, p.crit);
+                totalDamage += p.damage; hitsLanded++;
+                checkDragonEnrage();
+                p.alive = false;
             }
-            else {
-
-                float t = (progress - 0.5f) * 2.f;
-                heroMotion = 75.f * (1.f - t);
-            }
-
-            if (enemyHit) {
-
-                float t = sin(progress * 3.14159265f);
-                enemyMotion = 35.f * t;
+            else if (!p.fromHero && abs(p.x - heroCX) < 75.f && abs(p.y - (heroPosY + 130.f)) < 120.f) {
+                heroPV = max(0, heroPV - p.damage);
+                heroFlash = 1.f; shake = 1.f;
+                spawnParticles(p.x, p.y, p.color, 20, 250);
+                spawnDamageNumber(p.x - 20.f, p.y - 60.f, p.damage, RED);
+                p.alive = false;
             }
         }
+        projectiles.erase(remove_if(projectiles.begin(), projectiles.end(),
+            [](const Projectile& p) { return !p.alive; }), projectiles.end());
 
-        // =================================================
-        // EVENTS
-        // =================================================
+        for (auto& p : particles) {
+            if (p.life <= 0) continue;
+            p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 200 * dt; p.life -= dt;
+        }
+        particles.erase(remove_if(particles.begin(), particles.end(),
+            [](const Particle& p) { return p.life <= 0; }), particles.end());
+
+        for (auto& d : damageNumbers) {
+            if (d.life <= 0) continue;
+            d.y += d.vy * dt; d.vy *= 0.95f; d.life -= dt;
+        }
+        damageNumbers.erase(remove_if(damageNumbers.begin(), damageNumbers.end(),
+            [](const DamageNumber& d) { return d.life <= 0; }), damageNumbers.end());
 
         while (const auto event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) window.close();
+            if (const auto* click = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (click->button != sf::Mouse::Button::Left) continue;
+                sf::Vector2f p = window.mapPixelToCoords(click->position);
 
-            if (event->is<sf::Event::Closed>())
-                window.close();
-
-            if (const auto* click =
-                event->getIf<sf::Event::MouseButtonPressed>()) {
-
-                if (click->button != sf::Mouse::Button::Left)
-                    continue;
-
-                sf::Vector2f p =
-                    window.mapPixelToCoords(click->position);
-
-                // MAIN MENU
                 if (screen == 0) {
-
-                    if (inside(p, 400, 480, 300, 60))
-                        screen = 1;
+                    if (inside(p, 400, 480, 300, 55)) screen = 1;
                 }
-
-                // HERO SELECTION
                 else if (screen == 1) {
-
-                    if (inside(p, 120, 580, 230, 60)) {
-
-                        hero = 0;
-
-                        heroPV = 120;
-                        heroMaxPV = 120;
-                        heroAttack = 30;
-                        heroDefense = 15;
-
-                        screen = 2;
-                    }
-
-                    else if (inside(p, 435, 580, 230, 60)) {
-
-                        hero = 1;
-
-                        heroPV = 90;
-                        heroMaxPV = 90;
-                        heroAttack = 40;
-                        heroDefense = 8;
-
-                        screen = 2;
-                    }
-
-                    else if (inside(p, 750, 580, 230, 60)) {
-
-                        hero = 2;
-
-                        heroPV = 100;
-                        heroMaxPV = 100;
-                        heroAttack = 35;
-                        heroDefense = 10;
-
-                        screen = 2;
-                    }
+                    if (inside(p, 120, 580, 230, 55)) { heroType = 0; heroPV = heroMaxPV = 110; heroATK = 30; heroDEF = 10; heroMana = heroMaxMana = 60; screen = 2; }
+                    else if (inside(p, 435, 580, 230, 55)) { heroType = 1; heroPV = heroMaxPV = 110; heroATK = 35; heroDEF = 8; heroMana = heroMaxMana = 80; screen = 2; }
+                    else if (inside(p, 750, 580, 230, 55)) { heroType = 2; heroPV = heroMaxPV = 100; heroATK = 30; heroDEF = 10; heroMana = heroMaxMana = 40; screen = 2; }
                 }
-
-                // ENEMY SELECTION
                 else if (screen == 2) {
-
-                    if (inside(p, 170, 570, 300, 60)) {
-
-                        enemy = 0;
-
-                        enemyPV = 100;
-                        enemyMaxPV = 100;
-                        enemyAttack = 15;
-
-                        potions = 3;
-
-                        message = "The Goblin attacks!";
-                        screen = 3;
+                    if (inside(p, 110, 570, 270, 55)) {
+                        totalDamage = 0; hitsLanded = 0; heroDisplayPV = (float)heroPV;
+                        setupLevel(1); screen = 3;
                     }
-
-                    else if (inside(p, 630, 570, 300, 60)) {
-
-                        enemy = 1;
-
-                        enemyPV = 180;
-                        enemyMaxPV = 180;
-                        enemyAttack = 25;
-
-                        potions = 3;
-
-                        message = "The Dragon attacks!";
-                        screen = 3;
+                    else if (inside(p, 415, 570, 270, 55)) {
+                        totalDamage = 0; hitsLanded = 0; heroDisplayPV = (float)heroPV;
+                        setupLevel(2); screen = 3;
+                    }
+                    else if (inside(p, 720, 570, 270, 55)) {
+                        totalDamage = 0; hitsLanded = 0; heroDisplayPV = (float)heroPV;
+                        setupLevel(3); screen = 3;
                     }
                 }
-
-                // BATTLE
-                else if (screen == 3 && !attacking) {
-
-                    // ATTACK
-                    if (inside(p, 280, 620, 220, 60)) {
-
-                        enemyPV -= heroAttack;
-                        enemyPV = max(0, enemyPV);
-
-                        attacking = true;
-                        enemyHit = true;
-
-                        animationClock.restart();
-
-                        if (enemyPV <= 0) {
-
-                            screen = 4;
-                            message = "You are the champion!";
+                else if (screen == 3 && !gameOver) {
+                    float hx = getHeroCenterX();
+                    if (inside(p, 30, 640, 240, 55)) doHeroAttack(1);
+                    else if (inside(p, 290, 640, 240, 55)) doHeroAttack(2);
+                    else if (inside(p, 550, 640, 240, 55)) {
+                        if (potions > 0 && heroPV < heroMaxPV) {
+                            heroPV = min(heroMaxPV, heroPV + 30); potions--;
+                            spawnDamageNumber(hx - 20.f, 240.f, -30, GREEN);
+                            message = "Potion utilisee ! +30 PV";
+                            spawnParticles(hx, 330.f, GREEN, 15, 150);
+                            endPlayerTurn();
                         }
-                        else {
-
-                            int damage = max(
-                                1, enemyAttack - heroDefense / 2
-                            );
-
-                            heroPV -= damage;
-                            heroPV = max(0, heroPV);
-
-                            if (heroPV <= 0) {
-
-                                screen = 5;
-                                message = "Try again, hero!";
-                            }
-                            else {
-
-                                message = "Powerful attack!";
-                            }
-                        }
+                        else message = "Pas de potion !";
                     }
-
-                    // POTION
-                    else if (inside(p, 550, 620, 220, 60)) {
-
-                        if (potions > 0 &&
-                            heroPV < heroMaxPV) {
-
-                            heroPV = min(
-                                heroMaxPV, heroPV + 35
-                            );
-
-                            potions--;
-
-                            heroPV -= max(
-                                1, enemyAttack - heroDefense / 2
-                            );
-
-                            heroPV = max(0, heroPV);
-
-                            if (heroPV <= 0) {
-
-                                screen = 5;
-                                message = "Try again, hero!";
-                            }
-                            else {
-
-                                message = "Potion used!";
-                            }
+                    else if (inside(p, 810, 640, 240, 55)) {
+                        if (armes > 0) {
+                            heroATK += 10; armes--;
+                            message = "Arme amelioree ! +10 ATK";
+                            spawnParticles(hx, 330.f, GOLD, 15, 150);
+                            endPlayerTurn();
                         }
-                        else {
-
-                            message = "No potion available!";
-                        }
+                        else message = "Pas d'arme !";
                     }
                 }
-
-                // RESTART
-                else if (screen == 4 || screen == 5) {
-
-                    if (inside(p, 400, 510, 300, 60)) {
-
+                else if (screen == 4) {
+                    if (currentLevel < 3 && inside(p, 380, 510, 340, 55)) {
+                        heroPV = min(heroMaxPV, heroPV + 25);
+                        heroDisplayPV = (float)heroPV;
+                        setupLevel(currentLevel + 1);
+                        screen = 3;
+                    }
+                    else if (currentLevel == 3 && inside(p, 400, 510, 300, 55)) {
                         screen = 0;
-
-                        heroPV = 120;
-                        heroMaxPV = 120;
-
-                        enemyPV = 100;
-                        enemyMaxPV = 100;
-
-                        potions = 3;
-
-                        attacking = false;
-                        enemyHit = false;
-
-                        message = "Choose your hero!";
+                    }
+                }
+                else if (screen == 5) {
+                    if (inside(p, 400, 510, 300, 55)) {
+                        screen = 0;
+                        projectiles.clear(); particles.clear(); damageNumbers.clear();
                     }
                 }
             }
         }
 
-        // =================================================
-        // DRAW BACKGROUND
-        // =================================================
+        if (screen == 3 && !playerTurn && !gameOver && projectiles.empty()) {
+            if (turnClock.getElapsedTime().asSeconds() > 1.0f) {
+                doEnemyAttack();
+                turnClock.restart();
+            }
+        }
+        else if (screen == 3 && playerTurn) {
+            turnClock.restart();
+        }
 
-        drawBackground(window);
+        if (screen == 3) {
+            if (enemyPV <= 0) { screen = 4; message = "Bravo ! Tu as gagne !"; }
+            if (heroPV <= 0) { screen = 5; message = "Game Over ! Tu as perdu !"; }
+        }
 
-        // =================================================
-        // MAIN MENU
-        // =================================================
+        sf::View view = window.getDefaultView();
+        if (shake > 0) {
+            view.move({ (rand() % 10 - 5) * shake * 0.5f, (rand() % 10 - 5) * shake * 0.5f });
+        }
+        window.setView(view);
+
+        sf::Texture& activeBg = (screen == 3 && levelBg[currentLevel - 1].getSize().x > 0)
+            ? levelBg[currentLevel - 1]
+            : fallbackBg;
+        drawBackground(window, activeBg, currentLevel);
 
         if (screen == 0) {
-
-            text(window, font, "BATTLE ARENA",
-                65, 310, 190, GOLD);
-
-            text(window, font,
-                "THE LEGEND OF HEROES",
-                27, 365, 290, WHITE);
-
-            text(window, font,
-                "Choose your destiny",
-                21, 420, 350, GOLD);
-
-            drawAura(window, 550, 300, 60, PURPLE);
-
-            drawButton(window, font,
-                "START GAME", 400, 480, 300, BLUE);
+            text(window, font, "BATTLE ARENA", 65, 320, 180, GOLD);
+            text(window, font, "THE LEGEND OF HEROES", 27, 360, 270, WHITE);
+            drawButton(window, font, "START GAME", 400, 480, 300, BLUE);
         }
-
-        // =================================================
-        // HERO SELECTION
-        // =================================================
-
         else if (screen == 1) {
-
-            text(window, font, "CHOOSE YOUR HERO",
-                42, 320, 65, GOLD);
-
-            drawHero(window, 0, 150, 220);
-            drawHero(window, 1, 465, 220);
-            drawHero(window, 2, 780, 220);
-
-            text(window, font, "WARRIOR",
-                25, 190, 520, GOLD);
-
-            text(window, font, "MAGE",
-                25, 535, 520, PURPLE);
-
-            text(window, font, "ARCHER",
-                25, 850, 520, GREEN);
-
-            drawButton(window, font,
-                "SELECT", 120, 580, 230, BLUE);
-
-            drawButton(window, font,
-                "SELECT", 435, 580, 230, PURPLE);
-
-            drawButton(window, font,
-                "SELECT", 750, 580, 230, GREEN);
+            text(window, font, "CHOISIS TON HEROS", 42, 300, 50, GOLD);
+            float bob1 = getBob(0), bob2 = getBob(1), bob3 = getBob(2);
+            drawSprite(window, heroTex[0], 70, 150, 0.38f, bob1, 0);
+            drawSprite(window, heroTex[1], 430, 150, 0.38f, bob2, 0);
+            drawSprite(window, heroTex[2], 790, 150, 0.38f, bob3, 0);
+            text(window, font, "GUERRIER", 24, 190, 520, WHITE);
+            text(window, font, "MAGE", 24, 530, 520, WHITE);
+            text(window, font, "ARCHER", 24, 840, 520, WHITE);
+            drawButton(window, font, "SELECT", 120, 580, 230, BLUE);
+            drawButton(window, font, "SELECT", 435, 580, 230, PURPLE);
+            drawButton(window, font, "SELECT", 750, 580, 230, GREEN);
         }
-
-        // =================================================
-        // ENEMY SELECTION
-        // =================================================
-
         else if (screen == 2) {
-
-            text(window, font, "CHOOSE YOUR ENEMY",
-                42, 300, 65, GOLD);
-
-            drawGoblin(window, 250, 210);
-            drawDragon(window, 710, 210);
-
-            text(window, font, "GOBLIN",
-                30, 285, 495, GREEN);
-
-            text(window, font, "DRAGON",
-                30, 790, 495, RED);
-
-            drawButton(window, font,
-                "FIGHT GOBLIN", 170, 570, 300, GREEN);
-
-            drawButton(window, font,
-                "FIGHT DRAGON", 630, 570, 300, RED);
+            text(window, font, "CHOISIS TON NIVEAU", 42, 310, 50, GOLD);
+            float bob1 = getBob(0), bob2 = getBob(1);
+            drawSprite(window, enemyTex[0], 180, 150, 0.45f, bob1, 0);
+            drawSprite(window, enemyTex[1], 640, 130, 0.42f, bob2, 0);
+            drawButton(window, font, "NIVEAU 1 (Gobelin)", 110, 570, 270, GREEN);
+            drawButton(window, font, "NIVEAU 2 (Rapide)", 415, 570, 270, PURPLE);
+            drawButton(window, font, "NIVEAU 3 (Dragon)", 720, 570, 270, RED);
         }
-
-        // =================================================
-        // BATTLE
-        // =================================================
-
         else if (screen == 3) {
+            healthBar(window, font, 50, 40, heroPV, heroMaxPV, heroDisplayPV, GREEN,
+                (heroType == 0 ? "Guerrier" : heroType == 1 ? "Mage" : "Archer") + string(" ") + to_string(heroPV) + " PV");
+            if (heroType == 1) manaBar(window, font, 50, 65, heroMana, heroMaxMana);
+            healthBar(window, font, 800, 40, enemyPV, enemyMaxPV, enemyDisplayPV, RED,
+                (enemyType == 0 ? "Gobelin" : (dragonEnraged ? "Dragon [ENRAGE]" : "Dragon")) + string(" ") + to_string(enemyPV) + " PV");
+            text(window, font, "ATK " + to_string(heroATK) + " DEF " + to_string(heroDEF), 13, 50, 90, WHITE);
+            text(window, font, "ATK " + to_string(enemyATK) + " DEF " + to_string(enemyDEF), 13, 800, 70, WHITE);
+            text(window, font, "Niveau " + to_string(currentLevel) + "/3 - Tour " + to_string(turnCount), 18, 455, 20, GOLD);
 
-            text(window, font, "BATTLE ARENA",
-                38, 390, 25, GOLD);
+            int distInt = (int)getDistanceX();
+            sf::Color distColor = (heroType == 0 && distInt > 180) ? RED : GREEN;
+            text(window, font, "Distance : " + to_string(distInt) + " px", 15, 495, 46, distColor);
 
-            text(window, font,
-                hero == 0 ? "WARRIOR" :
-                hero == 1 ? "MAGE" : "ARCHER",
-                25, 130, 100, BLUE);
+            float heroDrawX = heroPosX + heroLungeX + (heroFlash > 0 ? -15.f : 0.f);
+            float enemyDrawX = enemyPosX + enemyLungeX + (enemyFlash > 0 ? 15.f : 0.f);
+            float heroBob = getBob(0) + (heroAttacking ? -8.f : 0.f);
+            float enemyBob = getBob(1.5f) + (enemyAttacking ? -8.f : 0.f);
 
-            text(window, font,
-                enemy == 0 ? "GOBLIN" : "DRAGON",
-                25, 790, 100, RED);
+            if (showMagicRune) {
+                float t = animClock.getElapsedTime().asSeconds();
+                for (int i = 0; i < 3; i++) {
+                    float r = 40.f + i * 10.f + sin(t * 8.f) * 5.f;
+                    sf::CircleShape ring(r);
+                    ring.setOrigin({ r, r });
+                    ring.setPosition({ heroDrawX + 110.f, heroPosY + 260.f });
+                    ring.setFillColor(sf::Color::Transparent);
+                    ring.setOutlineColor(sf::Color(155, 90, 230, (uint8_t)(120 - i * 30)));
+                    ring.setOutlineThickness(3);
+                    window.draw(ring);
+                }
+            }
 
-            // Hero
-            drawHero(window, hero,
-                125 + heroMotion, 170);
+            if (showSlash) {
+                for (int i = 0; i < 3; i++) {
+                    sf::RectangleShape sl({ 120.f, 8.f });
+                    sl.setPosition({ enemyDrawX + 20.f, enemyPosY + 80.f + i * 25.f });
+                    sl.setRotation(sf::degrees(-15.f + i * 10.f));
+                    sl.setFillColor(sf::Color(255, 180, 60, (uint8_t)(180 - i * 40)));
+                    window.draw(sl);
+                }
+            }
 
-            // Enemy
-            if (enemy == 0) {
+            bool heroFlip = (heroDrawX > enemyDrawX);
+            bool enemyFlip = (enemyDrawX < heroDrawX);
 
-                drawGoblin(window,
-                    790 + enemyMotion, 200);
+            drawSprite(window, heroTex[heroType], heroDrawX, heroPosY, 0.42f, heroBob, heroFlash, heroFlip, false);
+            drawSprite(window, enemyTex[enemyType], enemyDrawX, enemyPosY,
+                enemyType == 1 ? 0.40f : 0.42f, enemyBob, enemyFlash, enemyFlip, dragonEnraged);
+
+            drawProjectiles(window);
+            drawParticles(window);
+            drawDamageNumbers(window, font);
+
+            text(window, font, message, 22, 320, 560, GOLD);
+            text(window, font, "[A / D ou Fleches Gauche/Droite]", 14, 435, 595, WHITE);
+
+            drawButton(window, font, "1- ATTAQUE", 30, 640, 240, RED);
+            drawButton(window, font, "2- SPECIAL", 290, 640, 240, PURPLE);
+            drawButton(window, font, "3- POTION x" + to_string(potions), 550, 640, 240, GREEN);
+            drawButton(window, font, "4- ARME x" + to_string(armes), 810, 640, 240, GOLD);
+        }
+        else if (screen == 4 || screen == 5) {
+            bool isWin = (screen == 4);
+            float profBob = getBob(0.7f);
+            sf::Texture& profTex = isWin ? profVictoryTex : profGameOverTex;
+            if (profTex.getSize().x > 0) {
+                float profScale = 360.f / (float)profTex.getSize().y;
+                drawSprite(window, profTex, 110.f, 115.f, profScale, profBob, 0.f, false, false);
+            }
+
+            text(window, font, isWin ? "VICTOIRE !" : "DEFAITE...", 56, 410.f, 125.f, isWin ? GREEN : RED);
+            text(window, font, message, 25, 410.f, 200.f, WHITE);
+            text(window, font, "Niveau : " + to_string(currentLevel) + " / 3", 20, 410.f, 255.f, GOLD);
+            text(window, font, "Degats infliges : " + to_string(totalDamage), 20, 410.f, 290.f, GOLD);
+            text(window, font, "Coups portes : " + to_string(hitsLanded), 20, 410.f, 325.f, GOLD);
+
+            if (isWin && currentLevel < 3) {
+                drawButton(window, font, "NIVEAU SUIVANT", 380.f, 510.f, 340.f, GREEN);
             }
             else {
-
-                drawDragon(window,
-                    720 + enemyMotion, 195);
+                drawButton(window, font, "REJOUER", 400.f, 510.f, 300.f, BLUE);
             }
-
-            // Hit effect
-            if (attacking && enemyHit) {
-
-                drawHitEffect(window,
-                    enemy == 0 ?
-                    860 + enemyMotion :
-                    820 + enemyMotion,
-                    340,
-                    progress);
-            }
-
-            // Health bars
-            healthBar(window, font,
-                80, 500, heroPV, heroMaxPV);
-
-            healthBar(window, font,
-                760, 500, enemyPV, enemyMaxPV);
-
-            text(window, font, message,
-                21, 350, 570, GOLD);
-
-            drawButton(window, font,
-                "ATTACK", 280, 620, 220, RED);
-
-            drawButton(window, font,
-                "POTION (" + to_string(potions) + ")",
-                550, 620, 220, GREEN);
-        }
-
-        // =================================================
-        // VICTORY / DEFEAT
-        // =================================================
-
-        else if (screen == 4 || screen == 5) {
-
-            if (screen == 4) {
-
-                drawAura(window, 550, 300, 90, GOLD);
-            }
-
-            text(window, font,
-                screen == 4 ? "VICTORY!" : "GAME OVER",
-                65, 350, 230,
-                screen == 4 ? GREEN : RED);
-
-            text(window, font, message,
-                27, 350, 340, WHITE);
-
-            drawButton(window, font,
-                "PLAY AGAIN", 400, 510, 300, BLUE);
         }
 
         window.display();
     }
-
     return 0;
 }
